@@ -1,9 +1,7 @@
-import os
-import sqlite3
+import logging
 from datetime import datetime
 
-from dotenv import load_dotenv
-from telegram import Update, ReplyKeyboardMarkup, KeyboardButton
+from telegram import Update
 from telegram.ext import (
     ApplicationBuilder,
     CommandHandler,
@@ -12,225 +10,100 @@ from telegram.ext import (
     filters,
 )
 
-# ===========================
-# Загрузка .env
-# ===========================
-load_dotenv()
+# ==========================
+# НАСТРОЙКИ
+# ==========================
 
-TOKEN = os.getenv("8475116560:AAG4DYef0CEbAjfZEyTpb4tSmnns7sMkhyw")
+BOT_TOKEN = "8475116560:AAG4DYef0CEbAjfZEyTpb4tSmnns7sMkhyw"
 
-if not TOKEN:
-    raise ValueError(
-        "BOT_TOKEN не найден! Добавь его в Railway Variables или .env"
-    )
+# Сюда вставь свой Telegram ID
+ADMIN_ID = 1089178805
 
-# ===========================
-# База данных
-# ===========================
-conn = sqlite3.connect("bot.db", check_same_thread=False)
-cursor = conn.cursor()
+# ==========================
 
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS users (
-    user_id INTEGER PRIMARY KEY,
-    phone TEXT
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO
 )
-""")
 
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS bookings (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
-    date TEXT
-)
-""")
-
-conn.commit()
-
-# ===========================
-# Клавиатуры
-# ===========================
-def phone_keyboard():
-    return ReplyKeyboardMarkup(
-        [
-            [
-                KeyboardButton(
-                    "📱 Надіслати номер",
-                    request_contact=True
-                )
-            ]
-        ],
-        resize_keyboard=True
-    )
-
-
-def main_menu():
-    return ReplyKeyboardMarkup(
-        [
-            ["📅 Забронювати"],
-            ["📂 Мої бронювання"],
-            ["💰 Тарифи"],
-            ["📜 Правила"],
-        ],
-        resize_keyboard=True,
-    )
-
-# ===========================
-# Проверка авторизации
-# ===========================
-def is_auth(user_id):
-    cursor.execute(
-        "SELECT user_id FROM users WHERE user_id=?",
-        (user_id,),
-    )
-    return cursor.fetchone() is not None
-
-# ===========================
+# ==========================
 # /start
-# ===========================
+# ==========================
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-
-    if is_auth(user_id):
-        await update.message.reply_text(
-            "Головне меню 👇",
-            reply_markup=main_menu()
-        )
-    else:
-        await update.message.reply_text(
-            "Привіт! Авторизуйся 👇",
-            reply_markup=phone_keyboard()
-        )
-
-# ===========================
-# Контакт
-# ===========================
-async def contact_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    contact = update.message.contact
-    user_id = update.effective_user.id
-
-    cursor.execute(
-        """
-        INSERT OR REPLACE INTO users(user_id, phone)
-        VALUES(?, ?)
-        """,
-        (
-            user_id,
-            contact.phone_number,
-        ),
+    await update.message.reply_text(
+        "👋 Привіт!\n\n"
+        "📸 Надішли одну фотографію для участі у фотобатлі."
     )
 
-    conn.commit()
+# ==========================
+# Фото
+# ==========================
+
+async def photo_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    user = update.effective_user
+
+    username = (
+        f"@{user.username}"
+        if user.username
+        else "Немає username"
+    )
+
+    user_id = user.id
+
+    time = datetime.now().strftime("%d.%m.%Y %H:%M")
+
+    photo = update.message.photo[-1].file_id
+
+    caption = (
+        "📤 МЕДІА НА КОНКУРС\n\n"
+        f"👤 Учасник: {username}\n"
+        f"🆔 ID: {user_id}\n"
+        f"⏰ {time}"
+    )
+
+    await context.bot.send_photo(
+        chat_id=ADMIN_ID,
+        photo=photo,
+        caption=caption
+    )
 
     await update.message.reply_text(
-        "✅ Авторизація успішна!",
-        reply_markup=main_menu(),
+        "✅ Ваша фотографія успішно відправлена!"
     )
 
-# ===========================
-# Бронирование
-# ===========================
-async def booking_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not context.user_data.get("booking"):
-        return
+# ==========================
+# Если отправили не фото
+# ==========================
 
-    text = update.message.text
-    user_id = update.effective_user.id
+async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "📸 Будь ласка, надішли фотографію."
+    )
 
-    try:
-        datetime.strptime(text, "%Y-%m-%d")
-
-        cursor.execute(
-            """
-            INSERT INTO bookings(user_id, date)
-            VALUES(?, ?)
-            """,
-            (
-                user_id,
-                text,
-            ),
-        )
-
-        conn.commit()
-
-        context.user_data["booking"] = False
-
-        await update.message.reply_text(
-            f"✅ Заброньовано на {text}",
-            reply_markup=main_menu(),
-        )
-
-    except ValueError:
-        await update.message.reply_text(
-            "❌ Неправильний формат.\nПриклад:\n2026-07-15"
-        )
-
-# ===========================
-# Меню
-# ===========================
-async def menu_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = update.message.text
-    user_id = update.effective_user.id
-
-    if not is_auth(user_id):
-        await update.message.reply_text(
-            "Спочатку авторизуйся 👇",
-            reply_markup=phone_keyboard(),
-        )
-        return
-
-    if text == "📅 Забронювати":
-        context.user_data["booking"] = True
-
-        await update.message.reply_text(
-            "Введи дату у форматі:\n2026-07-15"
-        )
-
-    elif text == "📂 Мої бронювання":
-
-        cursor.execute(
-            "SELECT date FROM bookings WHERE user_id=?",
-            (user_id,),
-        )
-
-        rows = cursor.fetchall()
-
-        if not rows:
-            await update.message.reply_text(
-                "У тебе поки немає бронювань."
-            )
-        else:
-            msg = "📂 Твої бронювання:\n\n"
-
-            for row in rows:
-                msg += f"📅 {row[0]}\n"
-
-            await update.message.reply_text(msg)
-
-    elif text == "💰 Тарифи":
-        await update.message.reply_text(
-            "💰 Тарифи:\n\n"
-            "1 день — 100 грн\n"
-            "7 днів — 600 грн"
-        )
-
-    elif text == "📜 Правила":
-        await update.message.reply_text(
-            "📜 Правила:\n\n"
-            "1. Не псувати майно.\n"
-            "2. Оплата наперед."
-        )
-
-# ===========================
+# ==========================
 # Запуск
-# ===========================
-app = ApplicationBuilder().token(TOKEN).build()
+# ==========================
+
+app = ApplicationBuilder().token(BOT_TOKEN).build()
 
 app.add_handler(CommandHandler("start", start))
-app.add_handler(MessageHandler(filters.CONTACT, contact_handler))
-app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, booking_handler))
-app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, menu_handler))
 
-print("Бот запущений...")
+app.add_handler(
+    MessageHandler(
+        filters.PHOTO,
+        photo_handler
+    )
+)
+
+app.add_handler(
+    MessageHandler(
+        filters.TEXT & ~filters.COMMAND,
+        text_handler
+    )
+)
+
+print("Бот запущений!")
 
 app.run_polling()
