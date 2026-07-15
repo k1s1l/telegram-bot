@@ -13,7 +13,7 @@ from telegram.ext import (
 )
 
 load_dotenv()
-TOKEN = os.getenv("8698722876:AAFO2tF_6KQ4_NlA7bLMCuyTJyHKFAJVkMo")
+TOKEN = os.getenv("8475116560:AAG4DYef0CEbAjfZEyTpb4tSmnns7sMkhyw")
 
 conn = sqlite3.connect("bot.db", check_same_thread=False)
 cursor = conn.cursor()
